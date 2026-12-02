@@ -62,6 +62,15 @@ public class ChessService {
         return dataAccess.createGame(gameName);
     }
 
+    public GameData getGame(String authToken, int gameID) throws ServiceException, DataAccessException {
+        authenticate(authToken);
+        GameData game = dataAccess.getGame(gameID);
+        if (game == null) {
+            throw new ServiceException(404, "game not found");
+        }
+        return game;
+    }
+
     public void joinGame(String authToken, TeamColor playerColor, int gameID)
             throws ServiceException, DataAccessException {
         AuthData auth = authenticate(authToken);

@@ -25,6 +25,7 @@ public class Server {
         javalin = Javalin.create(config -> config.staticFiles.add("web"));
 
         ServerHandler handler = new ServerHandler(service);
+        WebSocketHandler webSocketHandler = new WebSocketHandler(service);
         Gson gson = new Gson();
 
         javalin.exception(Exception.class, (exception, context) ->
@@ -44,6 +45,7 @@ public class Server {
         javalin.get("/game", handler::listGames);
         javalin.post("/game", handler::createGame);
         javalin.put("/game", handler::joinGame);
+        javalin.ws("/ws", ws -> ws.onMessage(webSocketHandler::onMessage));
     }
 
     public int run(int desiredPort) {
