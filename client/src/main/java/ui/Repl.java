@@ -17,6 +17,11 @@ public class Repl {
         while (client != null) {
             System.out.print("\n>>> ");
             if (!scanner.hasNextLine()) {
+                try {
+                    client.close();
+                } catch (ResponseException e) {
+                    System.out.println(e.getMessage());
+                }
                 return;
             }
             String line = scanner.nextLine();

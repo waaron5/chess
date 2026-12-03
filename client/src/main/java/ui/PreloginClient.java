@@ -61,7 +61,7 @@ public class PreloginClient implements Client {
     }
 
     private String enterPostlogin(AuthData authData) {
-        next = new PostloginClient(facade, authData.authToken());
+        next = new PostloginClient(facade, authData);
         return "Logged in as " + authData.username() + ". Type help to see what you can do.";
     }
 

@@ -3,23 +3,25 @@ package ui;
 import chess.ChessGame;
 import client.ResponseException;
 import client.ServerFacade;
+import model.AuthData;
 import model.GameListEntry;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 public class PostloginClient implements Client {
     private static final String INVALID_GAME_NUMBER = "Pick a game number from the list. Type list to see the games.";
 
     private final ServerFacade facade;
-    private final String authToken;
+    private final AuthData auth;
     private Client next = this;
     private List<GameListEntry> lastListedGames = new ArrayList<>();
 
-    public PostloginClient(ServerFacade facade, String authToken) {
+    public PostloginClient(ServerFacade facade, AuthData auth) {
         this.facade = facade;
-        this.authToken = authToken;
+        this.auth = auth;
     }
 
     @Override
@@ -47,12 +49,12 @@ public class PostloginClient implements Client {
             return "Usage: create <NAME>";
         }
         String gameName = String.join(" ", params);
-        facade.createGame(authToken, gameName);
+        facade.createGame(auth.authToken(), gameName);
         return "Created game " + gameName + ".";
     }
 
     private String list() throws ResponseException {
-        lastListedGames = new ArrayList<>(facade.listGames(authToken));
+        lastListedGames = new ArrayList<>(facade.listGames(auth.authToken()));
         if (lastListedGames.isEmpty()) {
             return "No games yet. Create one with: create <NAME>";
         }
@@ -86,14 +88,30 @@ public class PostloginClient implements Client {
             return "Color must be WHITE or BLACK.";
         }
         try {
-            facade.joinGame(authToken, game.gameID(), color);
+            facade.joinGame(auth.authToken(), game.gameID(), color);
         } catch (ResponseException e) {
-            if (e.getStatusCode() == ResponseException.ALREADY_TAKEN) {
+            if (e.getStatusCode() != ResponseException.ALREADY_TAKEN) {
+                throw e;
+            }
+            if (!ownsSeat(game.gameID(), color)) {
                 return "That color is already taken in " + game.gameName() + ".";
             }
-            throw e;
         }
-        return "Joined " + game.gameName() + " as " + color.toString().toLowerCase() + ".\n" + drawBoard(color);
+
+        try {
+            GameplayClient gameplay = new GameplayClient(facade, auth.authToken(), game.gameID(), color);
+            next = gameplay;
+            return "Joined " + game.gameName() + " as " + color.name().toLowerCase(Locale.ROOT)
+                    + ".\n" + gameplay.redraw();
+        } catch (ResponseException e) {
+            return e.getMessage();
+        }
+    }
+
+    private boolean ownsSeat(int gameID, ChessGame.TeamColor color) throws ResponseException {
+        return facade.listGames(auth.authToken()).stream().anyMatch(game -> game.gameID() == gameID
+                && auth.username().equals(color == ChessGame.TeamColor.WHITE
+                        ? game.whiteUsername() : game.blackUsername()));
     }
 
     private String observe(String[] params) {
@@ -118,7 +136,7 @@ public class PostloginClient implements Client {
 
     private ChessGame.TeamColor parseColor(String color) {
         try {
-            return ChessGame.TeamColor.valueOf(color.toUpperCase());
+            return ChessGame.TeamColor.valueOf(color.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return null;
         }
@@ -131,7 +149,7 @@ public class PostloginClient implements Client {
     private String logout() throws ResponseException {
         // Always return to prelogin so the user can still quit if the server is down.
         next = new PreloginClient(facade);
-        facade.logout(authToken);
+        facade.logout(auth.authToken());
         return "Logged out.";
     }
 
