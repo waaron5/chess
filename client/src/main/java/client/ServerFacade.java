@@ -9,6 +9,7 @@ import model.GameListEntry;
 import model.JoinGameRequest;
 import model.ListGamesResult;
 import model.UserData;
+import websocket.messages.ServerMessage;
 
 import java.io.IOException;
 import java.net.URI;
@@ -17,14 +18,15 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Collection;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public class ServerFacade {
-    private final String serverUrl;
+    private final String serverAddress;
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final Gson gson = new Gson();
 
     public ServerFacade(int port) {
-        serverUrl = "http://localhost:" + port;
+        serverAddress = "localhost:" + port;
     }
 
     public void clear() throws ResponseException {
@@ -56,9 +58,13 @@ public class ServerFacade {
         makeRequest("PUT", "/game", new JoinGameRequest(color, gameID), authToken, null);
     }
 
+    public GameplaySocket openGameplaySocket(Consumer<ServerMessage> onMessage) throws ResponseException {
+        return new GameplaySocket(URI.create("ws://" + serverAddress + "/ws"), onMessage);
+    }
+
     private <T> T makeRequest(String method, String path, Object body, String authToken, Class<T> responseClass)
             throws ResponseException {
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(serverUrl + path))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://" + serverAddress + path))
                 .method(method, body == null
                         ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(gson.toJson(body)));
