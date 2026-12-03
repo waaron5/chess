@@ -98,14 +98,8 @@ public class PostloginClient implements Client {
             }
         }
 
-        try {
-            GameplayClient gameplay = new GameplayClient(facade, auth.authToken(), game.gameID(), color);
-            next = gameplay;
-            return "Joined " + game.gameName() + " as " + color.name().toLowerCase(Locale.ROOT)
-                    + ".\n" + gameplay.redraw();
-        } catch (ResponseException e) {
-            return e.getMessage();
-        }
+        return enterGameplay(game.gameID(), color,
+                "Joined " + game.gameName() + " as " + color.name().toLowerCase(Locale.ROOT) + ".");
     }
 
     private boolean ownsSeat(int gameID, ChessGame.TeamColor color) throws ResponseException {
@@ -122,7 +116,17 @@ public class PostloginClient implements Client {
         if (game == null) {
             return INVALID_GAME_NUMBER;
         }
-        return "Observing " + game.gameName() + ".\n" + drawBoard(ChessGame.TeamColor.WHITE);
+        return enterGameplay(game.gameID(), ChessGame.TeamColor.WHITE, "Observing " + game.gameName() + ".");
+    }
+
+    private String enterGameplay(int gameID, ChessGame.TeamColor perspective, String status) {
+        try {
+            GameplayClient gameplay = new GameplayClient(facade, auth.authToken(), gameID, perspective);
+            next = gameplay;
+            return status + "\n" + gameplay.redraw();
+        } catch (ResponseException e) {
+            return e.getMessage();
+        }
     }
 
     private GameListEntry gameByNumber(String number) {
@@ -140,10 +144,6 @@ public class PostloginClient implements Client {
         } catch (IllegalArgumentException e) {
             return null;
         }
-    }
-
-    private String drawBoard(ChessGame.TeamColor perspective) {
-        return BoardRenderer.render(new ChessGame().getBoard(), perspective).stripTrailing();
     }
 
     private String logout() throws ResponseException {
