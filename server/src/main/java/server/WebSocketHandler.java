@@ -22,7 +22,7 @@ import java.util.Map;
 final class WebSocketHandler {
     private final ChessService service;
     private final Gson gson = new Gson();
-    private final Map<Session, Integer> gameBySession = new HashMap<>();
+    private final Map<Session, Subscription> subscriptions = new HashMap<>();
 
     WebSocketHandler(ChessService service) {
         this.service = service;
@@ -31,14 +31,15 @@ final class WebSocketHandler {
     void onMessage(WsMessageContext context) {
         try {
             UserGameCommand command = gson.fromJson(context.message(), UserGameCommand.class);
-            if (command == null || command.getCommandType() != UserGameCommand.CommandType.CONNECT
-                    || command.getGameID() == null) {
-                sendError(context.session, "Error: expected CONNECT with a game ID");
-                return;
+            if (command == null || command.getCommandType() == null || command.getGameID() == null) {
+                throw new ServiceException(400, "bad request");
             }
 
-            GameConnection connection = service.connectToGame(command.getAuthToken(), command.getGameID());
-            connect(context.session, connection);
+            switch (command.getCommandType()) {
+                case CONNECT -> connect(context.session, command);
+                case LEAVE -> leave(context.session, command);
+                default -> throw new ServiceException(400, "unsupported gameplay command");
+            }
         } catch (JsonParseException ex) {
             sendError(context.session, "Error: bad request");
         } catch (ServiceException ex) {
@@ -49,22 +50,40 @@ final class WebSocketHandler {
     }
 
     synchronized void onClose(WsCloseContext context) {
-        gameBySession.remove(context.session);
+        subscriptions.remove(context.session);
     }
 
-    private synchronized void connect(Session session, GameConnection connection) {
+    private synchronized void connect(Session session, UserGameCommand command)
+            throws ServiceException, DataAccessException {
+        GameConnection connection = service.connectToGame(command.getAuthToken(), command.getGameID());
         GameData game = connection.game();
         if (!send(session, gson.toJson(new LoadGameMessage(game.game())))) {
-            gameBySession.remove(session);
+            subscriptions.remove(session);
             return;
         }
 
-        gameBySession.put(session, game.gameID());
-        String notification = gson.toJson(new NotificationMessage(joinMessage(connection.username(), game)));
-        var subscribers = gameBySession.entrySet().iterator();
+        subscriptions.put(session, new Subscription(game.gameID(), connection.username()));
+        notifyOthers(game.gameID(), session, joinMessage(connection.username(), game));
+    }
+
+    private synchronized void leave(Session session, UserGameCommand command)
+            throws ServiceException, DataAccessException {
+        Subscription subscription = subscriptions.get(session);
+        if (subscription == null || subscription.gameID() != command.getGameID()) {
+            throw new ServiceException(400, "not connected to this game");
+        }
+
+        service.leaveGame(command.getAuthToken(), subscription.gameID(), subscription.username());
+        subscriptions.remove(session);
+        notifyOthers(subscription.gameID(), session, subscription.username() + " left the game.");
+    }
+
+    private void notifyOthers(int gameID, Session sender, String message) {
+        String notification = gson.toJson(new NotificationMessage(message));
+        var subscribers = subscriptions.entrySet().iterator();
         while (subscribers.hasNext()) {
             var subscriber = subscribers.next();
-            if (subscriber.getValue() == game.gameID() && !session.equals(subscriber.getKey())
+            if (subscriber.getValue().gameID() == gameID && !sender.equals(subscriber.getKey())
                     && !send(subscriber.getKey(), notification)) {
                 subscribers.remove();
             }
@@ -89,7 +108,7 @@ final class WebSocketHandler {
 
     private synchronized void sendError(Session session, String message) {
         if (!send(session, gson.toJson(new ErrorMessage(message)))) {
-            gameBySession.remove(session);
+            subscriptions.remove(session);
         }
     }
 
@@ -103,5 +122,8 @@ final class WebSocketHandler {
         } catch (IOException ex) {
             return false;
         }
+    }
+
+    private record Subscription(int gameID, String username) {
     }
 }

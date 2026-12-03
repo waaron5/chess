@@ -64,14 +64,11 @@ public class ChessService {
 
     public GameConnection connectToGame(String authToken, int gameID) throws ServiceException, DataAccessException {
         AuthData auth = authenticate(authToken);
-        GameData game = dataAccess.getGame(gameID);
-        if (game == null) {
-            throw new ServiceException(404, "game not found");
-        }
-        return new GameConnection(auth.username(), game);
+        return new GameConnection(auth.username(), requireGame(gameID));
     }
 
-    public void joinGame(String authToken, TeamColor playerColor, int gameID)
+    // Serialize seat changes because updateGame writes the full game record.
+    public synchronized void joinGame(String authToken, TeamColor playerColor, int gameID)
             throws ServiceException, DataAccessException {
         AuthData auth = authenticate(authToken);
         GameData game = dataAccess.getGame(gameID);
@@ -93,6 +90,31 @@ public class ChessService {
             blackUsername = auth.username();
         }
         dataAccess.updateGame(new GameData(gameID, whiteUsername, blackUsername, game.gameName(), game.game()));
+    }
+
+    public synchronized void leaveGame(String authToken, int gameID, String connectedUsername)
+            throws ServiceException, DataAccessException {
+        String username = authenticate(authToken).username();
+        if (!username.equals(connectedUsername)) {
+            throw new ServiceException(401, "unauthorized");
+        }
+
+        GameData game = requireGame(gameID);
+        boolean leavingWhite = username.equals(game.whiteUsername());
+        boolean leavingBlack = username.equals(game.blackUsername());
+        if (leavingWhite || leavingBlack) {
+            String whiteUsername = leavingWhite ? null : game.whiteUsername();
+            String blackUsername = leavingBlack ? null : game.blackUsername();
+            dataAccess.updateGame(new GameData(gameID, whiteUsername, blackUsername, game.gameName(), game.game()));
+        }
+    }
+
+    private GameData requireGame(int gameID) throws ServiceException, DataAccessException {
+        GameData game = dataAccess.getGame(gameID);
+        if (game == null) {
+            throw new ServiceException(404, "game not found");
+        }
+        return game;
     }
 
     private AuthData authenticate(String authToken) throws ServiceException, DataAccessException {
