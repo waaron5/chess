@@ -62,13 +62,13 @@ public class ChessService {
         return dataAccess.createGame(gameName);
     }
 
-    public GameData getGame(String authToken, int gameID) throws ServiceException, DataAccessException {
-        authenticate(authToken);
+    public GameConnection connectToGame(String authToken, int gameID) throws ServiceException, DataAccessException {
+        AuthData auth = authenticate(authToken);
         GameData game = dataAccess.getGame(gameID);
         if (game == null) {
             throw new ServiceException(404, "game not found");
         }
-        return game;
+        return new GameConnection(auth.username(), game);
     }
 
     public void joinGame(String authToken, TeamColor playerColor, int gameID)
@@ -111,5 +111,8 @@ public class ChessService {
 
     private boolean isMissing(String value) {
         return value == null || value.isBlank();
+    }
+
+    public record GameConnection(String username, GameData game) {
     }
 }
