@@ -1,6 +1,5 @@
 package server;
 
-import chess.ChessGame;
 import chess.ChessMove;
 import chess.ChessPosition;
 import com.google.gson.Gson;
@@ -14,6 +13,7 @@ import model.GameData;
 import org.eclipse.jetty.websocket.api.Session;
 import service.ChessService;
 import service.ChessService.GameConnection;
+import service.ChessService.MoveResult;
 import service.ServiceException;
 import websocket.commands.MakeMoveCommand;
 import websocket.commands.UserGameCommand;
@@ -88,11 +88,14 @@ final class WebSocketHandler {
         Subscription subscription = requireSubscription(session, command.getGameID());
         ChessMove move = command.getMove();
         int gameID = subscription.gameID();
-        ChessGame game = service.makeMove(command.getAuthToken(), gameID, subscription.username(), move);
-        broadcast(gameID, null, new LoadGameMessage(game));
+        MoveResult result = service.makeMove(command.getAuthToken(), gameID, subscription.username(), move);
+        broadcast(gameID, null, new LoadGameMessage(result.game()));
         String notice = "%s moved from %s to %s.".formatted(subscription.username(),
                 squareName(move.getStartPosition()), squareName(move.getEndPosition()));
         broadcast(gameID, session, new NotificationMessage(notice));
+        if (result.notification() != null) {
+            broadcast(gameID, null, new NotificationMessage(result.notification()));
+        }
     }
 
     private MakeMoveCommand readMoveCommand(JsonObject payload) throws ServiceException {

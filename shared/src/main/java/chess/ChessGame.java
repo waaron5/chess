@@ -13,6 +13,7 @@ import java.util.Objects;
 public class ChessGame {
     private ChessBoard board;
     private TeamColor teamTurn;
+    private boolean gameOver;
 
     public ChessGame() {
         board = new ChessBoard();
@@ -23,6 +24,15 @@ public class ChessGame {
     public ChessGame(ChessGame source) {
         board = new ChessBoard(source.board);
         teamTurn = source.teamTurn;
+        gameOver = source.gameOver;
+    }
+
+    public boolean isGameOver() {
+        return gameOver;
+    }
+
+    public void endGame() {
+        gameOver = true;
     }
 
     /**
@@ -209,11 +219,11 @@ public class ChessGame {
         if (!(object instanceof ChessGame otherGame)) {
             return false;
         }
-        return teamTurn == otherGame.teamTurn && board.equals(otherGame.board);
+        return teamTurn == otherGame.teamTurn && gameOver == otherGame.gameOver && board.equals(otherGame.board);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(board, teamTurn);
+        return Objects.hash(board, teamTurn, gameOver);
     }
 }

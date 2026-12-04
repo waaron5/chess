@@ -14,6 +14,7 @@ import model.UserData;
 import org.mindrot.jbcrypt.BCrypt;
 
 import java.util.Collection;
+import java.util.Locale;
 import java.util.UUID;
 
 public class ChessService {
@@ -111,12 +112,14 @@ public class ChessService {
         }
     }
 
-    public synchronized ChessGame makeMove(String authToken, int gameID, String connectedUsername, ChessMove move)
+    public synchronized MoveResult makeMove(String authToken, int gameID, String connectedUsername, ChessMove move)
             throws ServiceException, DataAccessException {
         String username = authenticateConnectedUser(authToken, connectedUsername);
         GameData game = requireGame(gameID);
-        String playerToMove = game.game().getTeamTurn() == TeamColor.WHITE
-                ? game.whiteUsername() : game.blackUsername();
+        if (game.game().isGameOver()) {
+            throw new ServiceException(400, "game is over");
+        }
+        String playerToMove = playerForColor(game, game.game().getTeamTurn());
         if (!username.equals(playerToMove)) {
             throw new ServiceException(403, "only the player whose turn it is can move");
         }
@@ -130,8 +133,31 @@ public class ChessService {
         } catch (InvalidMoveException ex) {
             throw new ServiceException(400, "invalid move");
         }
+        String notification = finishMove(game, updated);
         dataAccess.updateGame(new GameData(gameID, game.whiteUsername(), game.blackUsername(), game.gameName(), updated));
-        return updated;
+        return new MoveResult(updated, notification);
+    }
+
+    private String finishMove(GameData game, ChessGame updated) {
+        TeamColor turn = updated.getTeamTurn();
+        String player = playerForColor(game, turn);
+        String name = player != null ? player : "The " + turn.name().toLowerCase(Locale.ROOT) + " player";
+        if (updated.isInCheck(turn)) {
+            if (updated.isInCheckmate(turn)) {
+                updated.endGame();
+                return name + " is in checkmate. Game over.";
+            }
+            return name + " is in check.";
+        }
+        if (updated.isInStalemate(turn)) {
+            updated.endGame();
+            return "Stalemate. " + name + " has no legal moves. The game is a draw.";
+        }
+        return null;
+    }
+
+    private String playerForColor(GameData game, TeamColor color) {
+        return color == TeamColor.WHITE ? game.whiteUsername() : game.blackUsername();
     }
 
     private boolean isOnBoard(ChessPosition position) {
@@ -176,5 +202,8 @@ public class ChessService {
     }
 
     public record GameConnection(String username, GameData game) {
+    }
+
+    public record MoveResult(ChessGame game, String notification) {
     }
 }
