@@ -9,6 +9,7 @@ import jakarta.websocket.ContainerProvider;
 import jakarta.websocket.DeploymentException;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.EndpointConfig;
+import jakarta.websocket.PongMessage;
 import jakarta.websocket.Session;
 import websocket.commands.UserGameCommand;
 import websocket.messages.ErrorMessage;
@@ -18,10 +19,15 @@ import websocket.messages.ServerMessage;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** A gameplay connection that delivers messages on the WebSocket callback thread. */
 public final class GameplaySocket implements AutoCloseable {
+    private static final int PONG_TIMEOUT_SECONDS = 5;
+
     private final Gson gson = new Gson();
     private final Session session;
 
@@ -50,6 +56,23 @@ public final class GameplaySocket implements AutoCloseable {
             session.getBasicRemote().sendText(gson.toJson(command));
         } catch (IOException | IllegalStateException e) {
             throw new ResponseException(ResponseException.UNREACHABLE, "Unable to send gameplay command");
+        }
+    }
+
+    /** Waits for the server's pong after a silent LEAVE, then closes the socket. */
+    public synchronized void closeAfterPendingMessages() throws ResponseException {
+        try (session) {
+            var pong = new CountDownLatch(1);
+            session.addMessageHandler(PongMessage.class, reply -> pong.countDown());
+            session.getBasicRemote().sendPing(ByteBuffer.allocate(0));
+            if (!pong.await(PONG_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                throw new ResponseException(ResponseException.UNREACHABLE, "Timed out waiting for the gameplay server");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ResponseException(ResponseException.UNREACHABLE, "Interrupted while waiting for the gameplay server");
+        } catch (IOException | IllegalStateException e) {
+            throw new ResponseException(ResponseException.UNREACHABLE, "Unable to close gameplay connection");
         }
     }
 

@@ -121,12 +121,17 @@ public class PostloginClient implements Client {
 
     private String enterGameplay(int gameID, ChessGame.TeamColor perspective, String status) {
         try {
-            GameplayClient gameplay = new GameplayClient(facade, auth.authToken(), gameID, perspective);
+            GameplayClient gameplay = new GameplayClient(facade, auth.authToken(), gameID, perspective, this);
             next = gameplay;
             return status + "\n" + gameplay.redraw();
         } catch (ResponseException e) {
             return e.getMessage();
         }
+    }
+
+    PostloginClient resume() {
+        next = this;
+        return this;
     }
 
     private GameListEntry gameByNumber(String number) {
