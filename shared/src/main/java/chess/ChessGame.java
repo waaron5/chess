@@ -20,6 +20,11 @@ public class ChessGame {
         teamTurn = TeamColor.WHITE;
     }
 
+    public ChessGame(ChessGame source) {
+        board = new ChessBoard(source.board);
+        teamTurn = source.teamTurn;
+    }
+
     /**
      * @return Which team's turn it is
      */

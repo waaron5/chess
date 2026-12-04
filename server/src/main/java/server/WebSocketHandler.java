@@ -1,6 +1,11 @@
 package server;
 
+import chess.ChessGame;
+import chess.ChessMove;
+import chess.ChessPosition;
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import dataaccess.DataAccessException;
 import io.javalin.websocket.WsCloseContext;
@@ -10,10 +15,12 @@ import org.eclipse.jetty.websocket.api.Session;
 import service.ChessService;
 import service.ChessService.GameConnection;
 import service.ServiceException;
+import websocket.commands.MakeMoveCommand;
 import websocket.commands.UserGameCommand;
 import websocket.messages.ErrorMessage;
 import websocket.messages.LoadGameMessage;
 import websocket.messages.NotificationMessage;
+import websocket.messages.ServerMessage;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -30,7 +37,8 @@ final class WebSocketHandler {
 
     void onMessage(WsMessageContext context) {
         try {
-            UserGameCommand command = gson.fromJson(context.message(), UserGameCommand.class);
+            JsonObject payload = gson.fromJson(context.message(), JsonObject.class);
+            UserGameCommand command = gson.fromJson(payload, UserGameCommand.class);
             if (command == null || command.getCommandType() == null || command.getGameID() == null) {
                 throw new ServiceException(400, "bad request");
             }
@@ -38,6 +46,7 @@ final class WebSocketHandler {
             switch (command.getCommandType()) {
                 case CONNECT -> connect(context.session, command);
                 case LEAVE -> leave(context.session, command);
+                case MAKE_MOVE -> makeMove(context.session, readMoveCommand(payload));
                 default -> throw new ServiceException(400, "unsupported gameplay command");
             }
         } catch (JsonParseException ex) {
@@ -63,31 +72,62 @@ final class WebSocketHandler {
         }
 
         subscriptions.put(session, new Subscription(game.gameID(), connection.username()));
-        notifyOthers(game.gameID(), session, joinMessage(connection.username(), game));
+        broadcast(game.gameID(), session, new NotificationMessage(joinMessage(connection.username(), game)));
     }
 
     private synchronized void leave(Session session, UserGameCommand command)
             throws ServiceException, DataAccessException {
-        Subscription subscription = subscriptions.get(session);
-        if (subscription == null || subscription.gameID() != command.getGameID()) {
-            throw new ServiceException(400, "not connected to this game");
-        }
-
+        Subscription subscription = requireSubscription(session, command.getGameID());
         service.leaveGame(command.getAuthToken(), subscription.gameID(), subscription.username());
         subscriptions.remove(session);
-        notifyOthers(subscription.gameID(), session, subscription.username() + " left the game.");
+        broadcast(subscription.gameID(), session, new NotificationMessage(subscription.username() + " left the game."));
     }
 
-    private void notifyOthers(int gameID, Session sender, String message) {
-        String notification = gson.toJson(new NotificationMessage(message));
+    private synchronized void makeMove(Session session, MakeMoveCommand command)
+            throws ServiceException, DataAccessException {
+        Subscription subscription = requireSubscription(session, command.getGameID());
+        ChessMove move = command.getMove();
+        int gameID = subscription.gameID();
+        ChessGame game = service.makeMove(command.getAuthToken(), gameID, subscription.username(), move);
+        broadcast(gameID, null, new LoadGameMessage(game));
+        String notice = "%s moved from %s to %s.".formatted(subscription.username(),
+                squareName(move.getStartPosition()), squareName(move.getEndPosition()));
+        broadcast(gameID, session, new NotificationMessage(notice));
+    }
+
+    private MakeMoveCommand readMoveCommand(JsonObject payload) throws ServiceException {
+        MakeMoveCommand command = gson.fromJson(payload, MakeMoveCommand.class);
+        if (command.getMove() != null && command.getMove().getPromotionPiece() == null) {
+            JsonElement promotion = payload.getAsJsonObject("move").get("promotionPiece");
+            if (promotion != null && !promotion.isJsonNull()) {
+                throw new ServiceException(400, "invalid promotion piece");
+            }
+        }
+        return command;
+    }
+
+    private Subscription requireSubscription(Session session, int gameID) throws ServiceException {
+        Subscription subscription = subscriptions.get(session);
+        if (subscription == null || subscription.gameID() != gameID) {
+            throw new ServiceException(400, "not connected to this game");
+        }
+        return subscription;
+    }
+
+    private void broadcast(int gameID, Session excluded, ServerMessage message) {
+        String payload = gson.toJson(message);
         var subscribers = subscriptions.entrySet().iterator();
         while (subscribers.hasNext()) {
             var subscriber = subscribers.next();
-            if (subscriber.getValue().gameID() == gameID && !sender.equals(subscriber.getKey())
-                    && !send(subscriber.getKey(), notification)) {
+            if (subscriber.getValue().gameID() == gameID && !subscriber.getKey().equals(excluded)
+                    && !send(subscriber.getKey(), payload)) {
                 subscribers.remove();
             }
         }
+    }
+
+    private String squareName(ChessPosition position) {
+        return "%c%d".formatted('a' + position.getColumn() - 1, position.getRow());
     }
 
     private String joinMessage(String username, GameData game) {

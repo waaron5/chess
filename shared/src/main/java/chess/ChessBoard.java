@@ -16,6 +16,12 @@ public class ChessBoard {
     public ChessBoard() {
     }
 
+    ChessBoard(ChessBoard source) {
+        for (int row = 0; row < BOARD_SIZE; row++) {
+            System.arraycopy(source.squares[row], 0, squares[row], 0, BOARD_SIZE);
+        }
+    }
+
     /**
      * Adds a chess piece to the chessboard
      *

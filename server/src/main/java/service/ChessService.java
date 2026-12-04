@@ -1,13 +1,19 @@
 package service;
 
+import chess.ChessBoard;
+import chess.ChessGame;
 import chess.ChessGame.TeamColor;
-import model.GameData;
-import java.util.Collection;
+import chess.ChessMove;
+import chess.ChessPosition;
+import chess.InvalidMoveException;
 import dataaccess.DataAccess;
 import dataaccess.DataAccessException;
 import model.AuthData;
+import model.GameData;
 import model.UserData;
 import org.mindrot.jbcrypt.BCrypt;
+
+import java.util.Collection;
 import java.util.UUID;
 
 public class ChessService {
@@ -67,7 +73,7 @@ public class ChessService {
         return new GameConnection(auth.username(), requireGame(gameID));
     }
 
-    // Serialize seat changes because updateGame writes the full game record.
+    // Serialize game updates because updateGame writes the full game record.
     public synchronized void joinGame(String authToken, TeamColor playerColor, int gameID)
             throws ServiceException, DataAccessException {
         AuthData auth = authenticate(authToken);
@@ -94,11 +100,7 @@ public class ChessService {
 
     public synchronized void leaveGame(String authToken, int gameID, String connectedUsername)
             throws ServiceException, DataAccessException {
-        String username = authenticate(authToken).username();
-        if (!username.equals(connectedUsername)) {
-            throw new ServiceException(401, "unauthorized");
-        }
-
+        String username = authenticateConnectedUser(authToken, connectedUsername);
         GameData game = requireGame(gameID);
         boolean leavingWhite = username.equals(game.whiteUsername());
         boolean leavingBlack = username.equals(game.blackUsername());
@@ -107,6 +109,35 @@ public class ChessService {
             String blackUsername = leavingBlack ? null : game.blackUsername();
             dataAccess.updateGame(new GameData(gameID, whiteUsername, blackUsername, game.gameName(), game.game()));
         }
+    }
+
+    public synchronized ChessGame makeMove(String authToken, int gameID, String connectedUsername, ChessMove move)
+            throws ServiceException, DataAccessException {
+        String username = authenticateConnectedUser(authToken, connectedUsername);
+        GameData game = requireGame(gameID);
+        String playerToMove = game.game().getTeamTurn() == TeamColor.WHITE
+                ? game.whiteUsername() : game.blackUsername();
+        if (!username.equals(playerToMove)) {
+            throw new ServiceException(403, "only the player whose turn it is can move");
+        }
+        if (move == null || !isOnBoard(move.getStartPosition()) || !isOnBoard(move.getEndPosition())) {
+            throw new ServiceException(400, "invalid move");
+        }
+
+        ChessGame updated = new ChessGame(game.game());
+        try {
+            updated.makeMove(move);
+        } catch (InvalidMoveException ex) {
+            throw new ServiceException(400, "invalid move");
+        }
+        dataAccess.updateGame(new GameData(gameID, game.whiteUsername(), game.blackUsername(), game.gameName(), updated));
+        return updated;
+    }
+
+    private boolean isOnBoard(ChessPosition position) {
+        return position != null
+                && position.getRow() >= 1 && position.getRow() <= ChessBoard.BOARD_SIZE
+                && position.getColumn() >= 1 && position.getColumn() <= ChessBoard.BOARD_SIZE;
     }
 
     private GameData requireGame(int gameID) throws ServiceException, DataAccessException {
@@ -123,6 +154,15 @@ public class ChessService {
             throw new ServiceException(401, "unauthorized");
         }
         return auth;
+    }
+
+    private String authenticateConnectedUser(String authToken, String connectedUsername)
+            throws ServiceException, DataAccessException {
+        String username = authenticate(authToken).username();
+        if (!username.equals(connectedUsername)) {
+            throw new ServiceException(401, "unauthorized");
+        }
+        return username;
     }
 
     private AuthData createAuth(String username) throws DataAccessException {
