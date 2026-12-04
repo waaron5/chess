@@ -116,12 +116,12 @@ public class PostloginClient implements Client {
         if (game == null) {
             return INVALID_GAME_NUMBER;
         }
-        return enterGameplay(game.gameID(), ChessGame.TeamColor.WHITE, "Observing " + game.gameName() + ".");
+        return enterGameplay(game.gameID(), null, "Observing " + game.gameName() + ".");
     }
 
-    private String enterGameplay(int gameID, ChessGame.TeamColor perspective, String status) {
+    private String enterGameplay(int gameID, ChessGame.TeamColor playerColor, String status) {
         try {
-            GameplayClient gameplay = new GameplayClient(facade, auth.authToken(), gameID, perspective, this);
+            GameplayClient gameplay = new GameplayClient(facade, auth.authToken(), gameID, playerColor, this);
             next = gameplay;
             return status + "\n" + gameplay.redraw();
         } catch (ResponseException e) {
