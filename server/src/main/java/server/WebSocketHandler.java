@@ -47,7 +47,7 @@ final class WebSocketHandler {
                 case CONNECT -> connect(context.session, command);
                 case LEAVE -> leave(context.session, command);
                 case MAKE_MOVE -> makeMove(context.session, readMoveCommand(payload));
-                default -> throw new ServiceException(400, "unsupported gameplay command");
+                case RESIGN -> resign(context.session, command);
             }
         } catch (JsonParseException ex) {
             sendError(context.session, "Error: bad request");
@@ -96,6 +96,13 @@ final class WebSocketHandler {
         if (result.notification() != null) {
             broadcast(gameID, null, new NotificationMessage(result.notification()));
         }
+    }
+
+    private synchronized void resign(Session session, UserGameCommand command)
+            throws ServiceException, DataAccessException {
+        Subscription subscription = requireSubscription(session, command.getGameID());
+        service.resignGame(command.getAuthToken(), subscription.gameID(), subscription.username());
+        broadcast(subscription.gameID(), null, new NotificationMessage(subscription.username() + " resigned. Game over."));
     }
 
     private MakeMoveCommand readMoveCommand(JsonObject payload) throws ServiceException {

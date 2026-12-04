@@ -115,10 +115,7 @@ public class ChessService {
     public synchronized MoveResult makeMove(String authToken, int gameID, String connectedUsername, ChessMove move)
             throws ServiceException, DataAccessException {
         String username = authenticateConnectedUser(authToken, connectedUsername);
-        GameData game = requireGame(gameID);
-        if (game.game().isGameOver()) {
-            throw new ServiceException(400, "game is over");
-        }
+        GameData game = requireActiveGame(gameID);
         String playerToMove = playerForColor(game, game.game().getTeamTurn());
         if (!username.equals(playerToMove)) {
             throw new ServiceException(403, "only the player whose turn it is can move");
@@ -134,8 +131,31 @@ public class ChessService {
             throw new ServiceException(400, "invalid move");
         }
         String notification = finishMove(game, updated);
-        dataAccess.updateGame(new GameData(gameID, game.whiteUsername(), game.blackUsername(), game.gameName(), updated));
+        saveGameState(game, updated);
         return new MoveResult(updated, notification);
+    }
+
+    public synchronized void resignGame(String authToken, int gameID, String connectedUsername)
+            throws ServiceException, DataAccessException {
+        String username = authenticateConnectedUser(authToken, connectedUsername);
+        GameData game = requireActiveGame(gameID);
+        if (!username.equals(game.whiteUsername()) && !username.equals(game.blackUsername())) {
+            throw new ServiceException(403, "only players can resign");
+        }
+
+        ChessGame updated = new ChessGame(game.game());
+        TeamColor turn = updated.getTeamTurn();
+        // Older saved games may have reached a terminal position without a game-over flag.
+        if (updated.isInCheckmate(turn) || updated.isInStalemate(turn)) {
+            throw new ServiceException(400, "game is over");
+        }
+        updated.endGame();
+        saveGameState(game, updated);
+    }
+
+    private void saveGameState(GameData game, ChessGame updated) throws DataAccessException {
+        dataAccess.updateGame(new GameData(game.gameID(), game.whiteUsername(), game.blackUsername(),
+                game.gameName(), updated));
     }
 
     private String finishMove(GameData game, ChessGame updated) {
@@ -170,6 +190,14 @@ public class ChessService {
         GameData game = dataAccess.getGame(gameID);
         if (game == null) {
             throw new ServiceException(404, "game not found");
+        }
+        return game;
+    }
+
+    private GameData requireActiveGame(int gameID) throws ServiceException, DataAccessException {
+        GameData game = requireGame(gameID);
+        if (game.game().isGameOver()) {
+            throw new ServiceException(400, "game is over");
         }
         return game;
     }
