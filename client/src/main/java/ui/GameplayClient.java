@@ -35,6 +35,7 @@ final class GameplayClient implements Client {
     private final CompletableFuture<ServerMessage> initialReply = new CompletableFuture<>();
     private volatile ChessGame game;
     private Client next = this;
+    private boolean awaitingResignation;
 
     GameplayClient(ServerFacade facade, String authToken, int gameID, TeamColor playerColor,
                    PostloginClient lobby) throws ResponseException {
@@ -58,11 +59,17 @@ final class GameplayClient implements Client {
 
     @Override
     public String eval(String input) throws ResponseException {
-        String[] tokens = input.trim().toLowerCase(Locale.ROOT).split("\\s+");
+        String command = input.trim().toLowerCase(Locale.ROOT);
+        if (awaitingResignation) {
+            return confirmResignation(command);
+        }
+
+        String[] tokens = command.split("\\s+");
         return switch (tokens[0]) {
             case "redraw" -> tokens.length == 1 ? redraw() : help();
             case "leave" -> tokens.length == 1 ? leave() : help();
             case "move" -> move(tokens);
+            case "resign" -> tokens.length == 1 ? requestResignation() : help();
             default -> help();
         };
     }
@@ -138,7 +145,31 @@ final class GameplayClient implements Client {
                 help - show available commands
                 redraw - redraw the chess board
                 leave - return to the lobby""";
-        return playerColor == null ? commands : commands + "\n" + MOVE_SYNTAX + " - move a piece";
+        return playerColor == null ? commands : commands + "\n" + MOVE_SYNTAX
+                + " - move a piece\nresign - forfeit the game";
+    }
+
+    private String requestResignation() {
+        if (playerColor == null) {
+            return "Only players can resign.";
+        }
+        awaitingResignation = true;
+        return "Resign this game? Enter yes or no.";
+    }
+
+    private String confirmResignation(String reply) throws ResponseException {
+        return switch (reply) {
+            case "yes", "y" -> {
+                awaitingResignation = false;
+                socket.send(new UserGameCommand(UserGameCommand.CommandType.RESIGN, authToken, gameID));
+                yield "";
+            }
+            case "no", "n" -> {
+                awaitingResignation = false;
+                yield "Resignation canceled.";
+            }
+            default -> "Enter yes or no.";
+        };
     }
 
     private String leave() throws ResponseException {
