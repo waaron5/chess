@@ -76,6 +76,9 @@ public class ChessGame {
         for (ChessMove move : piece.pieceMoves(board, startPosition)) {
             ChessPosition endPosition = move.getEndPosition();
             ChessPiece capturedPiece = board.getPiece(endPosition);
+            if (capturedPiece != null && capturedPiece.getPieceType() == ChessPiece.PieceType.KING) {
+                continue;
+            }
             board.addPiece(startPosition, null);
             board.addPiece(endPosition, piece);
 

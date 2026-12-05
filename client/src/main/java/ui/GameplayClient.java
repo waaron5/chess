@@ -17,7 +17,10 @@ import websocket.messages.LoadGameMessage;
 import websocket.messages.NotificationMessage;
 import websocket.messages.ServerMessage;
 
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -68,6 +71,7 @@ final class GameplayClient implements Client {
         return switch (tokens[0]) {
             case "redraw" -> tokens.length == 1 ? redraw() : help();
             case "leave" -> tokens.length == 1 ? leave() : help();
+            case "highlight" -> highlight(tokens);
             case "move" -> move(tokens);
             case "resign" -> tokens.length == 1 ? requestResignation() : help();
             default -> help();
@@ -85,8 +89,33 @@ final class GameplayClient implements Client {
     }
 
     String redraw() {
-        TeamColor perspective = playerColor == null ? TeamColor.WHITE : playerColor;
-        return BoardRenderer.render(game.getBoard(), perspective).stripTrailing();
+        return BoardRenderer.render(game.getBoard(), perspective()).stripTrailing();
+    }
+
+    private TeamColor perspective() {
+        return playerColor == null ? TeamColor.WHITE : playerColor;
+    }
+
+    private String highlight(String[] tokens) {
+        if (tokens.length != 2) {
+            return "Enter highlight <SQUARE>.";
+        }
+        ChessPosition selected = parseSquare(tokens[1]);
+        if (selected == null) {
+            return "Enter a board square from a1 to h8.";
+        }
+
+        ChessGame snapshot = new ChessGame(game);
+        Collection<ChessMove> moves = snapshot.validMoves(selected);
+        if (moves == null) {
+            return "There is no piece at " + tokens[1] + ".";
+        }
+
+        Set<ChessPosition> destinations = new HashSet<>();
+        for (ChessMove move : moves) {
+            destinations.add(move.getEndPosition());
+        }
+        return BoardRenderer.render(snapshot.getBoard(), perspective(), selected, destinations).stripTrailing();
     }
 
     private String move(String[] tokens) throws ResponseException {
@@ -144,6 +173,7 @@ final class GameplayClient implements Client {
         String commands = """
                 help - show available commands
                 redraw - redraw the chess board
+                highlight <SQUARE> - highlight a piece and its legal moves
                 leave - return to the lobby""";
         return playerColor == null ? commands : commands + "\n" + MOVE_SYNTAX
                 + " - move a piece\nresign - forfeit the game";
